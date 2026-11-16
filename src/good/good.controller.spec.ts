@@ -4,6 +4,7 @@ import { SetGoodIdDto } from './dtos/set.good.id.dto';
 import { GetRawResponseDto } from './dtos/get-raw-response.dto';
 import { GoodService } from './good.service';
 import { GoodDto } from './dtos/good.dto';
+import { ConfigService } from '@nestjs/config';
 
 describe('GoodController', () => {
     let controller: GoodController;
@@ -15,6 +16,7 @@ describe('GoodController', () => {
         const module: TestingModule = await Test.createTestingModule({
             controllers: [GoodController],
             providers: [
+                { provide: ConfigService, useValue: { get: () => undefined } },
                 {
                     provide: GoodService,
                     useValue: { setGood, findByIds, findBySupplierAlias },

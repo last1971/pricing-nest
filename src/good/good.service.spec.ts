@@ -31,6 +31,7 @@ describe('GoodService', () => {
     const find = jest.fn().mockReturnValue({ toObject: () => ({}) });
     const save = jest.fn();
     const updateMany = jest.fn().mockReturnValue({ toObject: () => ({ matchedCount: 1 }) });
+    const updateOne = jest.fn(async (filter: any) => ({ matchedCount: filter.id === '1' ? 1 : 0 }));
     const findOne = jest.fn((params: any) => {
         return params.id === '1' ? { save } : null;
     });
@@ -41,7 +42,7 @@ describe('GoodService', () => {
                 GoodService,
                 {
                     provide: getModelToken(Good.name),
-                    useValue: { findOneAndUpdate, find, findOne, updateMany },
+                    useValue: { findOneAndUpdate, find, findOne, updateMany, updateOne },
                 },
                 {
                     provide: SupplierService,
@@ -141,14 +142,8 @@ describe('GoodService', () => {
         ]) {
             responses.push(await service.setGood(item));
         }
-        [
-            { response: false, save: 1 },
-            { response: false, save: 1 },
-            { response: true, save: 1 },
-        ].forEach((item, index) => {
-            expect(responses[index]).toEqual(item.response);
-            expect(save.mock.calls).toHaveLength(item.save);
-        });
+        expect(responses).toEqual([false, false, true]);
+        expect(save).not.toHaveBeenCalled();
     });
     it('test setParameters [], [1]', async () => {
         const good = { toObject: () => ({ code: '1', supplier: '1' }) } as GoodDocument;

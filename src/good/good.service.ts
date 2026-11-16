@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Good, GoodDocument } from './schemas/good.schema';
 import { Model } from 'mongoose';
@@ -16,6 +16,7 @@ import { ParameterDto } from './dtos/parameter.dto';
 import { ParameterDocument } from './schemas/parameter.schema';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
+import { BindShopGoodDto, SHOP_GOOD_ALIAS } from './dtos/bind.shop.good.dto';
 
 @Injectable()
 export class GoodService {
@@ -137,16 +138,51 @@ export class GoodService {
         });
     }
     async setGood(setGoodDto: SetGoodIdDto): Promise<boolean> {
+        // Shop bindings must use the authenticated, non-replacing endpoint.
+        if (setGoodDto.supplierAlias === SHOP_GOOD_ALIAS) return false;
         const supplier = await this.supplierService.alias(setGoodDto.supplierAlias);
         if (!supplier || !supplier.supplierCodes) return false;
-        const good = await this.goodModel.findOne({
-            id: setGoodDto.supplierGoodId,
-        });
-        if (!good) return false;
-        good.goodId = good.goodId || {};
-        Object.assign(good.goodId, { [supplier.id]: setGoodDto.goodId });
-        await good.save();
-        return true;
+        return this.writeGoodLink(supplier.id, setGoodDto.supplierGoodId, setGoodDto.goodId, true);
+    }
+
+    async bindShopGood(dto: BindShopGoodDto): Promise<boolean> {
+        const supplier = await this.supplierService.alias(SHOP_GOOD_ALIAS);
+        if (!supplier?.supplierCodes || Object.keys(supplier.supplierCodes).length === 0) {
+            throw new ServiceUnavailableException('Shop supplier codes are not configured');
+        }
+        if (await this.writeGoodLink(supplier.id, dto.supplierGoodId, dto.goodId, false)) return true;
+        if (!(await this.goodModel.exists({ id: dto.supplierGoodId }))) {
+            throw new NotFoundException('Pricing product not found');
+        }
+        throw new ConflictException('Product already has a different shop link or invalid link data');
+    }
+
+    private async writeGoodLink(
+        targetId: string,
+        supplierGoodId: string,
+        goodId: string,
+        allowReplace: boolean,
+    ): Promise<boolean> {
+        const key = `goodId.${targetId}`;
+        const result = await this.goodModel.updateOne(
+            {
+                id: supplierGoodId,
+                $and: [
+                    { $expr: { $in: [{ $type: '$goodId' }, ['missing', 'null', 'object']] } },
+                    ...(!allowReplace ? [{ $or: [{ [key]: null }, { [key]: goodId }] }] : []),
+                ],
+            },
+            [
+                {
+                    $set: {
+                        // Merge on the server so concurrent changes to other targets survive.
+                        // A pipeline also handles legacy null/missing goodId without a separate write.
+                        goodId: { $mergeObjects: [{ $ifNull: ['$goodId', {}] }, { $literal: { [targetId]: goodId } }] },
+                    },
+                },
+            ],
+        );
+        return result.matchedCount === 1;
     }
 
     @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)

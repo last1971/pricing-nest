@@ -10,12 +10,16 @@ import {
     ParseBoolPipe,
     ParseIntPipe,
     DefaultValuePipe,
+    UseGuards,
+    ValidationPipe,
 } from '@nestjs/common';
 import { SetGoodIdDto } from './dtos/set.good.id.dto';
 import { GetRawResponseDto } from './dtos/get-raw-response.dto';
 import { GoodService } from './good.service';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { GoodDto } from './dtos/good.dto';
+import { BindShopGoodDto } from './dtos/bind.shop.good.dto';
+import { ShopGoodLinkGuard } from './shop.good.link.guard';
 @ApiTags('good')
 @Controller('good')
 export class GoodController {
@@ -38,6 +42,15 @@ export class GoodController {
     async setGoodId(@Query() setGoodDto: SetGoodIdDto): Promise<any> {
         const result = await this.goodService.setGood(setGoodDto);
         return { result };
+    }
+
+    @Post('shop-good-id')
+    @UseGuards(ShopGoodLinkGuard)
+    @ApiOperation({ summary: 'Bind a confirmed shop product; retries are safe, replacement is rejected' })
+    async bindShopGood(
+        @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) dto: BindShopGoodDto,
+    ): Promise<{ result: boolean }> {
+        return { result: await this.goodService.bindShopGood(dto) };
     }
 
     @ApiOkResponse({

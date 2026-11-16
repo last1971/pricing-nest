@@ -5,10 +5,11 @@ import { Good, GoodSchema } from './schemas/good.schema';
 import { SupplierModule } from '../supplier/supplier.module';
 import { GoodController } from './good.controller';
 import { ConfigModule } from '@nestjs/config';
+import { ShopGoodLinkGuard } from './shop.good.link.guard';
 
 @Module({
     imports: [MongooseModule.forFeature([{ name: Good.name, schema: GoodSchema }]), SupplierModule, ConfigModule],
-    providers: [GoodService],
+    providers: [GoodService, ShopGoodLinkGuard],
     exports: [GoodService],
     controllers: [GoodController],
 })
