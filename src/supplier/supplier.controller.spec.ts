@@ -31,8 +31,11 @@ describe('SupplierController', () => {
 
     it('test rate', async () => {
         await controller.rate('alias');
-        expect(rate.mock.calls).toHaveLength(1);
-        expect(rate.mock.calls[0]).toEqual(['alias']);
+        expect(rate).toHaveBeenLastCalledWith('alias', false);
+        await controller.rate('alias', 'false');
+        expect(rate).toHaveBeenLastCalledWith('alias', false);
+        await controller.rate('alias', 'true');
+        expect(rate).toHaveBeenLastCalledWith('alias', true);
     });
 
     it('test update', async () => {

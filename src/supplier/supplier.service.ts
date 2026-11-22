@@ -69,14 +69,18 @@ export class SupplierService {
     async id(id: string): Promise<SupplierDto> {
         return this.supplierModel.findById(id);
     }
-    async rate(alias?: string): Promise<SupplierRateDto[]> {
+    async rate(alias?: string, includeSearchType = false): Promise<SupplierRateDto[]> {
         const supplierAlias: SupplierDto = !!alias ? await this.alias(alias) : null;
         const suppliers = await this.all();
         const rates = await this.agrServise.duration();
         return suppliers.map((supplier) => {
             const id = supplierAlias ? supplierAlias.supplierCodes[supplier.id] : supplier.id;
             const rate = rates.get(supplier.id) ?? 0;
-            return { id, rate };
+            const result: SupplierRateDto = { id, rate };
+            if (includeSearchType) {
+                result.searchType = Object.prototype.hasOwnProperty.call(this.parsers, supplier.alias) ? 'api' : 'db';
+            }
+            return result;
         });
     }
     async errorClear(alias: string): Promise<void> {

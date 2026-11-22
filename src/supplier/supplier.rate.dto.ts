@@ -5,4 +5,7 @@ export class SupplierRateDto {
     id: string;
     @ApiProperty({ type: 'number', example: 1200.2334, description: 'Average request time in milliseconds' })
     rate: number;
+
+    @ApiProperty({ required: false, enum: ['api', 'db'], description: 'Configured supplier search type' })
+    searchType?: 'api' | 'db';
 }

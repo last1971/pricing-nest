@@ -99,6 +99,17 @@ describe('SupplierService', () => {
         ]);
     });
 
+    it('returns the configured search type only on request, independently of the average time', async () => {
+        find.mockResolvedValueOnce([
+            { toObject: () => ({ id: '1', alias: 'file-only' }) },
+            { toObject: () => ({ id: '3', alias: 'compel' }) },
+        ]);
+        expect(await service.rate('test', true)).toEqual([
+            { id: 'A', rate: 1, searchType: 'db' },
+            { id: 'B', rate: 0, searchType: 'api' },
+        ]);
+    });
+
     it('test del error in cache', async () => {
         await service.errorClear('test');
         expect(CacheDel.mock.calls[0]).toEqual(['error : test']);

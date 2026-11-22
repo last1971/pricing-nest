@@ -1,6 +1,6 @@
-import { Controller, Get, Param, Post } from '@nestjs/common';
+import { Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { SupplierService } from './supplier.service';
-import { ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SupplierRateDto } from './supplier.rate.dto';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
@@ -48,9 +48,18 @@ export class SupplierController {
         isArray: true,
         type: SupplierRateDto,
     })
+    @ApiQuery({
+        name: 'includeSearchType',
+        required: false,
+        type: Boolean,
+        description: 'Include configured supplier search type',
+    })
     @Get('rate/:alias')
-    async rate(@Param('alias') alias: string): Promise<SupplierRateDto[]> {
-        return this.service.rate(alias);
+    async rate(
+        @Param('alias') alias: string,
+        @Query('includeSearchType') includeSearchType?: string,
+    ): Promise<SupplierRateDto[]> {
+        return this.service.rate(alias, includeSearchType === 'true');
     }
     @Post('error/clear')
     @ApiOkResponse({
