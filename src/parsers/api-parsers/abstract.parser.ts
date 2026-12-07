@@ -10,6 +10,7 @@ import { ApiRequestStatDto } from '../../api-request-stat/api.request.stat.dto';
 import { ApiResponseDto } from './api.response.dto';
 import { Source } from '../../good/dtos/source.enum';
 import { MAIL_ERROR_MESSAGE } from '../../mail/mail.constants';
+import supplierTimeouts from './supplier-timeouts-ms.json';
 
 export const API_TIMEOUT_DEFAULT = 60000;
 
@@ -131,7 +132,8 @@ export abstract class AbstractParser {
     }
     // Сколько ждём поставщика целиком (все его запросы и разбор ответа), мс
     protected getTimeout(): number {
-        return parseInt(this.parsers.getConfigService().get('API_TIMEOUT')) || API_TIMEOUT_DEFAULT;
+        return supplierTimeouts[this.getAlias()] ??
+            (parseInt(this.parsers.getConfigService().get('API_TIMEOUT')) || API_TIMEOUT_DEFAULT);
     }
     // Не ответил вовремя — это ошибка: товары берём из базы, поставщик блокируется
     // через obtainError, и следующие поиски его не ждут, пока не истечёт блок

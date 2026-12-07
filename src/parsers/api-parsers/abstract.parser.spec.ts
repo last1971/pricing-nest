@@ -1,6 +1,9 @@
 import { NEVER, Observable, of } from 'rxjs';
 import { AxiosResponse } from 'axios';
 import { AbstractParser, API_TIMEOUT_DEFAULT } from './abstract.parser';
+import { CompelDmsParser } from './compel.dms.parser';
+import { CompelParser } from './compel.parser';
+import { PlatanParser } from './platan.parser';
 import { GoodDto } from '../../good/dtos/good.dto';
 import { PriceRequestDto } from '../../price/dtos/price.request.dto';
 import { IApiParsers } from '../../interfaces/IApiParsers';
@@ -32,12 +35,13 @@ describe('AbstractParser timeout', () => {
     let queue: { add: jest.Mock };
     let config: Record<string, any>;
     let parser: TestParser;
+    let parsers: IApiParsers;
 
     beforeEach(() => {
         cache = { get: jest.fn().mockResolvedValue(undefined), set: jest.fn() };
         queue = { add: jest.fn() };
         config = { API_TIMEOUT: '50', CACHE_ERROR_EXP: 600000 };
-        const parsers = {
+        parsers = {
             getSuppliers: () => new Map([['test', { id: 'supplier-id', alias: 'test' }]]),
             getCurrencies: () => new Map([['RUB', { id: 'rub' }]]),
             getConfigService: () => ({ get: (key: string) => config[key] }),
@@ -94,6 +98,15 @@ describe('AbstractParser timeout', () => {
         parser.response = NEVER;
         expect(await parser.parse()).toEqual([dbGood]);
         expect(cache.set).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [CompelDmsParser, 120_000],
+        [PlatanParser, 120_000],
+        [CompelParser, 50],
+    ] as const)('выбирает лимит поставщика или общий API_TIMEOUT: %p', (Parser, expected) => {
+        const supplierParser = new Parser(new PriceRequestDto(), parsers);
+        expect(supplierParser['getTimeout']()).toBe(expected);
     });
 
     it('по умолчанию ждём 60 секунд', () => {
