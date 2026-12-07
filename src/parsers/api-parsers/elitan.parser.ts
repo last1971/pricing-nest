@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { Agent } from 'node:https';
+import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
 import { AbstractParser } from './abstract.parser';
 import { Observable } from 'rxjs';
 import { AxiosResponse } from 'axios';
@@ -5,6 +9,12 @@ import { GoodDto } from '../../good/dtos/good.dto';
 import { Source } from '../../good/dtos/source.enum';
 import { WarehouseDto } from '../../good/dtos/warehouse.dto';
 import { PriceDto } from '../../good/dtos/price.dto';
+
+// Official CA: https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt
+const elitanAgent = new Agent({
+    ca: [...rootCertificates, readFileSync(join(__dirname, 'certs/russian-trusted-root-ca.pem'), 'utf8')],
+    rejectUnauthorized: true,
+});
 
 export class ElitanParser extends AbstractParser {
     getAlias(): string {
@@ -17,11 +27,17 @@ export class ElitanParser extends AbstractParser {
 
     async getResponse(): Promise<Observable<AxiosResponse<any, any>>> {
         const elitan = await this.parsers.getVault().get('elitan');
-        const url = elitan.URL as string;
+        const url = new URL(elitan.URL as string);
+        if (url.origin !== 'https://www.elitan.ru') {
+            throw new Error('Elitan API URL must use https://www.elitan.ru');
+        }
         const email_aut = elitan.EMAIL as string;
         const mail_hash = elitan.MAIL_HASH as string;
         const Cookie = 'email_aut=' + email_aut + '; mail_hash=' + mail_hash + ';';
-        return this.parsers.getHttp().get(url, {
+        return this.parsers.getHttp().get(url.href, {
+            httpsAgent: elitanAgent,
+            maxRedirects: 0,
+            proxy: false,
             headers: {
                 Accept: 'application/json',
                 Cookie,
