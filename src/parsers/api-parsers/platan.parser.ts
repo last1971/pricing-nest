@@ -1,7 +1,7 @@
 import { AbstractParser } from './abstract.parser';
 import { GoodDto } from '../../good/dtos/good.dto';
-import { firstValueFrom, Observable } from 'rxjs';
-import { AxiosResponse } from 'axios';
+import { defer, firstValueFrom, Observable, retry, throwError, timer } from 'rxjs';
+import { AxiosError, AxiosResponse } from 'axios';
 import * as crypto from 'crypto';
 import { Source } from '../../good/dtos/source.enum';
 import { PriceDto } from '../../good/dtos/price.dto';
@@ -9,8 +9,12 @@ import { times, isString } from 'lodash';
 import { WarehouseDto } from '../../good/dtos/warehouse.dto';
 import { DateTime } from 'luxon';
 import { repairSupplierJson } from './repair-json';
+import { ApiResponseDto } from './api.response.dto';
 
 export class PlatanParser extends AbstractParser {
+    private requestController?: AbortController;
+    private pendingError?: Promise<void>;
+
     getAlias(): string {
         return 'platan';
     }
@@ -19,12 +23,40 @@ export class PlatanParser extends AbstractParser {
         return 'RUB';
     }
 
+    getFromHttp(response: ApiResponseDto): Promise<ApiResponseDto> {
+        this.requestController = new AbortController();
+        this.pendingError = undefined;
+        return super.getFromHttp(response);
+    }
+
+    obtainError(error: Error, response: ApiResponseDto): Promise<void> {
+        if (!this.pendingError) {
+            // Таймаут и отмена того же GET должны записать одну ошибку.
+            this.pendingError = super.obtainError(error, response);
+            this.requestController?.abort();
+        }
+        return this.pendingError;
+    }
+
+    private getPrices(url: string, params?: { search: string }): Observable<AxiosResponse> {
+        const signal = this.requestController?.signal;
+        return defer(() => {
+            signal?.throwIfAborted();
+            return this.parsers.getHttp().get(url, { params, signal, transformResponse: (data) => data });
+        }).pipe(
+            retry({
+                count: 1,
+                delay: (error: AxiosError) =>
+                    error.code === 'ECONNRESET' && !error.response && !signal?.aborted
+                        ? timer(250)
+                        : throwError(() => error),
+            }),
+        );
+    }
+
     async getResponse(): Promise<Observable<AxiosResponse<any, any>>> {
         const platan = await this.parsers.getVault().get('platan');
-        return this.parsers.getHttp().get(platan.URL as string, {
-            params: { search: this.search },
-            transformResponse: (data) => data,
-        });
+        return this.getPrices(platan.URL as string, { search: this.search });
     }
     async parseResponse(response: any): Promise<GoodDto[]> {
         const retails: Map<string, any> = new Map<string, any>();
@@ -40,6 +72,7 @@ export class PlatanParser extends AbstractParser {
             retails.set(code, item);
             return code;
         });
+        if (codes.length === 0) return [];
         const platan = await this.parsers.getVault().get('platan');
         const sha1 = crypto
             .createHash('sha1')
@@ -50,7 +83,7 @@ export class PlatanParser extends AbstractParser {
         url.searchParams.append('login', platan.LOGIN as string);
         codes.forEach((id) => url.searchParams.append('id', id));
         url.searchParams.append('sha1', sha1);
-        const wholesales = await firstValueFrom(this.parsers.getHttp().get(url.toString(), { transformResponse: (data) => data }));
+        const wholesales = await firstValueFrom(this.getPrices(url.toString()));
         let data;
         try {
             data = repairSupplierJson(wholesales.data);
