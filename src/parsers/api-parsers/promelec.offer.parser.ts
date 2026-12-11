@@ -18,7 +18,7 @@ export class PromelecOfferParser extends PromelecParser {
         }
         return super.lookupParameters();
     }
-    protected getTimeout(): number {
+    protected getDefaultTimeout(): number {
         return parseInt(this.parsers.getConfigService().get('LIVE_API_TIMEOUT')) || LIVE_API_TIMEOUT_DEFAULT;
     }
 }

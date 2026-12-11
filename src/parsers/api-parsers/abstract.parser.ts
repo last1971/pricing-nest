@@ -132,8 +132,10 @@ export abstract class AbstractParser {
     }
     // Сколько ждём поставщика целиком (все его запросы и разбор ответа), мс
     protected getTimeout(): number {
-        return supplierTimeouts[this.getAlias()] ??
-            (parseInt(this.parsers.getConfigService().get('API_TIMEOUT')) || API_TIMEOUT_DEFAULT);
+        return supplierTimeouts[this.getAlias()] ?? this.getDefaultTimeout();
+    }
+    protected getDefaultTimeout(): number {
+        return parseInt(this.parsers.getConfigService().get('API_TIMEOUT')) || API_TIMEOUT_DEFAULT;
     }
     // Не ответил вовремя — это ошибка: товары берём из базы, поставщик блокируется
     // через obtainError, и следующие поиски его не ждут, пока не истечёт блок

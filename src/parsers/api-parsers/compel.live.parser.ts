@@ -15,7 +15,7 @@ export class CompelLiveParser extends CompelParser {
     getSupplier(): SupplierDto {
         return this.parsers.getSuppliers().get('compel');
     }
-    protected getTimeout(): number {
+    protected getDefaultTimeout(): number {
         return parseInt(this.parsers.getConfigService().get('LIVE_API_TIMEOUT')) || LIVE_API_TIMEOUT_DEFAULT;
     }
     protected calculatePrice(): boolean {

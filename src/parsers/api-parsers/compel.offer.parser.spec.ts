@@ -18,7 +18,7 @@ describe('Checkout offers', () => {
         expect(post.mock.calls.at(-1)[1].params).toMatchObject({ query_string: 'STM32F103C8T6', calc_price: true, calc_qty: true });
         expect(parser.getSupplier().alias).toBe('compel');
         expect(parser.getAlias()).toBe('compel-offer');
-        expect(parser['getTimeout']()).toBe(5000);
+        expect(parser['getTimeout']()).toBe(10000);
     });
 
     it('Промэлектроника: расширенный ответ с ценами и складами, timeout 5 с и отдельный ключ ошибок', async () => {
