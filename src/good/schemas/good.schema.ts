@@ -24,6 +24,9 @@ export class Good {
     @Prop({ type: String, enum: Source })
     source: Source;
 
+    @Prop({ type: Date, select: false })
+    catalogStockSeenAt?: Date;
+
     @Prop({ required: false, type: mongoose.Schema.Types.Mixed })
     goodId?: any;
 

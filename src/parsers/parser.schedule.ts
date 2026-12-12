@@ -35,12 +35,14 @@ import { BeltrixParser } from './schedule-parsers/beltrix.parser';
 import { PositronParser } from './schedule-parsers/positron.parser';
 import { FulcrumParser } from './schedule-parsers/fulcrum.parser';
 import { PromelecCatalogParser } from './schedule-parsers/promelec.catalog.parser';
+import { PlatanCatalogParser } from './schedule-parsers/platan.catalog.parser';
 import { EcompParser } from './schedule-parsers/ecomp.parser';
 
 @Injectable()
 export class ParserSchedule implements IScheduleParsers {
     private readonly logger = new Logger(ParserSchedule.name);
     private parsers = {
+        '0 17 */2 * * *': [PlatanCatalogParser],
         '0 32 23 * * *': [RctParser],
         '0 34 23 * * *': [MarsParser],
         '0 36 23 * * *': [DanParser],

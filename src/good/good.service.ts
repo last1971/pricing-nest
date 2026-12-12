@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Good, GoodDocument } from './schemas/good.schema';
-import { Model } from 'mongoose';
+import { AnyBulkWriteOperation, Model } from 'mongoose';
 import { GoodDto } from './dtos/good.dto';
 import { omit, pick, find, isEqual } from 'lodash';
 import { Source } from './dtos/source.enum';
@@ -33,38 +33,111 @@ export class GoodService {
         this.allSuppliers = await this.supplierService.all();
     }
     async createOrUpdate(good: GoodDto): Promise<void> {
+        // A live lookup can sit in the queue until after a newer supplier feed was published.
+        const observedAt = good.source === Source.Api && good.updatedAt ? new Date(good.updatedAt) : null;
+        const identity = pick(good, ['code', 'supplier']);
+        const filter = this.availableAt(identity, observedAt);
         good.source = Source.Db;
         good.alias = alias(good.alias);
-        const newGood = await this.goodModel.findOneAndUpdate(
-            pick(good, ['code', 'supplier']),
-            omit(good, ['code', 'supplier', 'parameters', 'goodId']),
-            {
-                upsert: true,
-                new: true,
-            },
-        );
+        let newGood: GoodDocument;
+        try {
+            newGood = await this.goodModel.findOneAndUpdate(
+                filter,
+                omit(good, ['code', 'supplier', 'parameters', 'goodId']),
+                { upsert: true, new: true },
+            );
+        } catch (error) {
+            // The unique supplier/code index rejects an upsert excluded by the freshness filter.
+            if (observedAt && error?.code === 11000 &&
+                await this.goodModel.exists({ ...identity, catalogStockSeenAt: { $gt: observedAt } })) return;
+            throw error;
+        }
         if (!newGood) {
             this.logger.debug(`Not good with code: ${good.code} & supplier: ${good.supplier}`);
         } else if (good.parameters) {
-            await this.setParameters(newGood, good.parameters);
+            await this.setParameters(newGood, good.parameters, observedAt);
         }
     }
-    /** Full supplier source snapshot: replace its fields, preserving client goodId mappings. */
-    async upsertCatalogBatch(goods: GoodDto[]): Promise<void> {
-        if (!goods.length) return;
-        await this.goodModel.bulkWrite(goods.map(good => {
-            const normalized = new this.goodModel(good);
-            return { updateOne: {
-            filter: { supplier: good.supplier, code: good.code },
-            update: {
-                $set: { alias: alias(good.alias), source: Source.Db, warehouses: normalized.warehouses, parameters: normalized.parameters ?? [], updatedAt: good.updatedAt },
-                $setOnInsert: { id: good.id },
-            },
-            upsert: true,
-        } }; }), { ordered: true });
+    private availableAt<T>(identity: T, observedAt?: Date) {
+        return observedAt
+            ? { ...identity, $or: [{ catalogStockSeenAt: null }, { catalogStockSeenAt: { $lte: observedAt } }] }
+            : identity;
     }
 
-    async setParameters(newGood: GoodDocument, setParameters: ParameterDto[]): Promise<void> {
+    /** Full supplier source snapshot: replace its fields, preserving client goodId mappings. */
+    async upsertCatalogBatch(goods: GoodDto[], snapshotStartedAt?: Date): Promise<void> {
+        const operations: AnyBulkWriteOperation<GoodDocument>[] = [];
+        for (const good of goods) {
+            const filter = { supplier: good.supplier, code: good.code };
+            const normalized = new this.goodModel(good).toObject();
+            const fields = {
+                alias: alias(good.alias),
+                source: Source.Db,
+                warehouses: normalized.warehouses,
+                updatedAt: snapshotStartedAt ?? good.updatedAt,
+            };
+            const parameters = normalized.parameters ?? [];
+            if (!snapshotStartedAt) {
+                operations.push({ updateOne: {
+                    filter, update: { $set: { ...fields, parameters }, $setOnInsert: { id: good.id } }, upsert: true,
+                } });
+                continue;
+            }
+
+            // A live lookup may finish during download. Record that the code was in this file
+            // without replacing newer availability. Merge only the parameters owned by the feed.
+            const keepNewer = { $gt: ['$updatedAt', snapshotStartedAt] };
+            const otherParameters = { $filter: {
+                input: { $ifNull: ['$parameters', []] },
+                cond: { $not: [{ $in: ['$$this.name', { $literal: parameters.map(parameter => parameter.name) }] }] },
+            } };
+            operations.push({ updateOne: {
+                filter, upsert: true, timestamps: false,
+                update: [
+                    { $replaceWith: { $mergeObjects: [
+                        '$$ROOT',
+                        { $cond: [keepNewer, {}, { $literal: fields }] },
+                        {
+                            id: { $ifNull: ['$id', good.id] },
+                            createdAt: { $ifNull: ['$createdAt', snapshotStartedAt] },
+                            catalogStockSeenAt: { $max: ['$catalogStockSeenAt', snapshotStartedAt] },
+                            parameters: { $cond: [
+                                keepNewer, '$parameters', { $concatArrays: [otherParameters, { $literal: parameters }] },
+                            ] },
+                        },
+                    ] } },
+                ],
+            } });
+        }
+        if (operations.length === 0) return;
+        try {
+            await this.goodModel.bulkWrite(operations, { ordered: true });
+        } catch (error) {
+            if (!snapshotStartedAt || error?.code !== 11000) throw error;
+            // Another writer may have inserted the same identity during the initial upsert.
+            // Replaying the same dated operations is safe and a persistent conflict is surfaced.
+            await this.goodModel.bulkWrite(operations, { ordered: true });
+        }
+    }
+
+    async activeCatalogSize(supplier: string): Promise<number> {
+        return this.goodModel.countDocuments({ supplier, catalogStockSeenAt: { $exists: true }, 'warehouses.0': { $exists: true } });
+    }
+
+    /** Retire only former feed offers after every batch of the new file has been published. */
+    async clearMissingCatalogStock(supplier: string, snapshotStartedAt: Date): Promise<number> {
+        const result = await this.goodModel.updateMany(
+            {
+                supplier, catalogStockSeenAt: { $lt: snapshotStartedAt }, updatedAt: { $lt: snapshotStartedAt },
+                'warehouses.0': { $exists: true },
+            },
+            { $set: { warehouses: [], updatedAt: snapshotStartedAt, catalogStockSeenAt: snapshotStartedAt } },
+            { timestamps: false },
+        );
+        return result.modifiedCount;
+    }
+
+    async setParameters(newGood: GoodDocument, setParameters: ParameterDto[], observedAt?: Date): Promise<void> {
         const parameters: ParameterDto[] = newGood.parameters
             ? (newGood.parameters.map((parameter: ParameterDocument) => {
                   const { _id, __v, unit, ...rest } = parameter.toObject();
@@ -87,7 +160,9 @@ export class GoodService {
             }
         });
         if (modified) {
-            await this.goodModel.findOneAndUpdate(pick(newGood.toObject(), ['code', 'supplier']), {
+            const identity = pick(newGood.toObject(), ['code', 'supplier']);
+            const filter = this.availableAt(identity, observedAt);
+            await this.goodModel.findOneAndUpdate(filter, {
                 $set: { parameters },
             });
         }
