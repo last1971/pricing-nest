@@ -190,6 +190,7 @@ export class GoodService {
     }
 
     // Товары поставщика по его кодам (для живого остатка корзины)
+    @ModelToDto(GoodDto)
     async findBySupplierCodes(alias: string, codes: string[]): Promise<GoodDto[]> {
         const supplier = this.allSuppliers.find((s) => s.alias === alias);
         if (!supplier || codes.length === 0) return [];

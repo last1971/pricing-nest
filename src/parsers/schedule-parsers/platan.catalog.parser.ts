@@ -3,34 +3,22 @@ import { DateTime } from 'luxon';
 import { ScheduleParser } from './schedule.parser';
 import { parsePlatanFeed, PlatanFeedItem } from './platan.feed';
 import { GoodDto } from '../../good/dtos/good.dto';
-import { PriceDto } from '../../good/dtos/price.dto';
+import { platanPriceTiers } from '../platan.prices';
 import { WarehouseDto } from '../../good/dtos/warehouse.dto';
 
 const dealerPriceUrl = 'https://www.platan.ru/shop/price.csv';
 const supplierZone = 'Europe/Moscow';
-
-function priceTiers(item: PlatanFeedItem, minimum: number, currency: string): PriceDto[] {
-    const tiers = new Map<number, number>();
-    for (const [quantity, price] of [
-        [1, item.retailPrice], [item.packQuantity, item.packPrice], [10 * item.packQuantity, item.tenPackPrice],
-    ]) {
-        if (price > 0) tiers.set(Math.max(minimum, quantity), Number((price * item.coefficient).toFixed(8)));
-    }
-    const breaks = [...tiers.entries()];
-    const precision = item.unit === 'м' || item.unit === 'кг' || item.unit === 'фут' ? 0.01 : 1;
-    return breaks.map(([min, value], i) => ({
-        min, max: i + 1 < breaks.length ? Number((breaks[i + 1][0] - precision).toFixed(2)) : 0,
-        value, currency, isOrdinary: false,
-    }));
-}
 
 export function platanCatalogGood(
     row: PlatanFeedItem, supplier: string, currency: string, deliveryDays: number, timestamp: Date,
 ): GoodDto {
     const warehouses: WarehouseDto[] = [];
     const unit = row.unit === 'тыс. шт' ? 'шт' : row.unit;
+    const quotes: [number, number][] = [
+        [1, row.retailPrice], [row.packQuantity, row.packPrice], [10 * row.packQuantity, row.tenPackPrice],
+    ].map(([quantity, price]) => [quantity, Number((price * row.coefficient).toFixed(8))]);
     const warehouse = (name: string, quantity: number, minimum: number, days: number, location: string) => ({
-        name, quantity, multiple: row.multiple, deliveryTime: days, prices: priceTiers(row, minimum, currency),
+        name, quantity, multiple: row.multiple, deliveryTime: days, prices: platanPriceTiers(quotes, minimum, currency, unit),
         options: { location_id: location, ...(name === 'TRANSIT' ? { arrivalDate: row.transitDate } : {}) },
     });
     if (row.stock > 0) warehouses.push(warehouse('CENTER', row.stock, row.minStock, deliveryDays, 'Одинцово'));

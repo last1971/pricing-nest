@@ -9,6 +9,7 @@ import { Source } from '../good/dtos/source.enum';
 import { WarehouseDto } from '../good/dtos/warehouse.dto';
 import { chunk } from 'lodash';
 import { CompelOfferParser } from '../parsers/api-parsers/compel.offer.parser';
+import { PlatanOfferParser } from '../parsers/api-parsers/platan.offer.parser';
 import { PromelecOfferParser } from '../parsers/api-parsers/promelec.offer.parser';
 
 const LIVE_PARSERS = { compel: CompelLiveParser };
@@ -39,7 +40,21 @@ export class PriceService {
 
     /** Полный ответ для Sylius: выбор разрешённых складов и наценка остаются общими с импортом. */
     async offers(alias: string, codes: string[]): Promise<Record<string, GoodDto | null>> {
-        return this.fetchLive(alias, codes, OFFER_PARSERS);
+        if (alias !== 'platan') return this.fetchLive(alias, codes, OFFER_PARSERS);
+        const result: Record<string, GoodDto | null> = Object.fromEntries(codes.map(code => [code, null]));
+        const valid = [...new Set(codes.filter(code => /^\d+$/.test(code)))];
+        if (!valid.length) return result;
+        const saved = await this.goodService.findBySupplierCodes(alias, valid);
+        for (const good of saved) result[good.code] = new GoodDto({ ...good, source: Source.Db });
+        const parser = new PlatanOfferParser({ search: valid.join(','), withCache: false, dbOnly: false }, this.parsers);
+        try {
+            for (const good of await parser.parse()) {
+                if (good.source === Source.Api && valid.includes(good.code)) result[good.code] = good;
+            }
+        } catch {
+            // Failures before the HTTP request (Vault or Redis) use the same per-code database fallback.
+        }
+        return result;
     }
 
     private async fetchLive(alias: string, codes: string[], parsers: Record<string, typeof CompelLiveParser | typeof PromelecOfferParser>): Promise<Record<string, GoodDto | null>> {

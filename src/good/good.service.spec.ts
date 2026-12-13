@@ -214,6 +214,16 @@ describe('GoodService', () => {
         ]);
     });
 
+    it('returns the saved fields of an exact supplier offer at the top level', async () => {
+        await service.onModuleInit();
+        const fields = { code: '42', alias: 'diode', warehouses: [{ quantity: 3 }] };
+        find.mockResolvedValueOnce([{ _doc: fields, toObject: () => fields }]);
+        const [offer] = await service.findBySupplierCodes(dbSupplier.alias, ['42']);
+        expect(offer).toBeInstanceOf(GoodDto);
+        expect(offer).toMatchObject(fields);
+        expect(offer).not.toHaveProperty('_doc');
+    });
+
     it('test findByIds', async () => {
         const ids = ['id1', 'id2', 'id3'];
         await service.findByIds(ids);

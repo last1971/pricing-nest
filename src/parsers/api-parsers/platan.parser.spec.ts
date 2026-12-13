@@ -1,3 +1,4 @@
+import { Builder } from 'xml2js';
 import { AxiosError } from 'axios';
 import { defer, Observable, of, throwError, timer, mergeMap } from 'rxjs';
 import { IApiParsers } from '../../interfaces/IApiParsers';
@@ -8,7 +9,7 @@ const reset = new AxiosError(
     'Client network socket disconnected before secure TLS connection was established',
     'ECONNRESET',
 );
-const item = { NOM_N: '42', NAME: 'JRB2W4R7M05001000120000B' };
+const item = { NOM_N: '42', NAME: 'JRB2W4R7M05001000120000B', EI_NAME: 'шт', QUANTY: '0', PRIHOD: '' };
 const reply = (items: (typeof item)[]) => of({ data: JSON.stringify({ items }) });
 const failed = (error: Error) => throwError(() => error);
 
@@ -55,7 +56,7 @@ describe('PlatanParser network failures', () => {
 
     it.each(['retail', 'wholesale'])('retries only the failed %s request', async (stage) => {
         const retail = reply([item]);
-        const wholesale = reply([item]);
+        const wholesale = of({ data: new Builder().buildObject({ items: { $: { user: 'test' }, item } }) });
         const test =
             stage === 'retail' ? fixture(failed(reset), retail, wholesale) : fixture(retail, failed(reset), wholesale);
         expect(await test.parse()).toMatchObject([{ code: item.NOM_N }]);
